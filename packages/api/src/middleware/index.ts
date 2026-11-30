@@ -42,3 +42,4 @@ export * from './openid';
 export * from './promptResolveLimiter';
 export * from './resourceLimiters';
 export * from './backchannelLogoutLimiter';
+export * from './adminRefreshLimiter';
