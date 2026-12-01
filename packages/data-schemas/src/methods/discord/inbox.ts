@@ -146,15 +146,6 @@ export function createDiscordInboxStorage(
       };
       const stored = evaluate(initialRow);
       if (stored) return stored;
-      await model.updateMany(
-        {
-          ...scope,
-          state: { $in: ['queued', 'processing', 'reply'] },
-          expiresAt: { $lte: databaseNow },
-          applicationSlot: { $exists: true },
-        },
-        { $set: { state: 'expired' }, $unset: discordInboxRelease },
-      );
       // Retry an index collision a bounded number of times before asking the ingress to retry.
       for (let attempt = 0; attempt < 8; attempt++) {
         const [applications, actors, channels] = await Promise.all([
@@ -167,12 +158,28 @@ export function createDiscordInboxStorage(
           model
             .distinct('channelSlot', { ...scope, channelKey, channelSlot: { $exists: true } })
             .read('primary'),
+          ...(attempt === 0
+            ? [
+                model.updateMany(
+                  {
+                    ...scope,
+                    state: { $in: ['queued', 'processing', 'reply'] },
+                    expiresAt: { $lte: databaseNow },
+                    applicationSlot: { $exists: true },
+                  },
+                  { $set: { state: 'expired' }, $unset: discordInboxRelease },
+                ),
+              ]
+            : []),
         ]);
         const applicationSlot = free(applications, limits.maxPendingPerApplication);
         const actorSlot = free(actors, limits.maxPendingPerActor);
         const channelSlot = free(channels, limits.maxPendingPerChannel);
-        if (applicationSlot == null || actorSlot == null || channelSlot == null)
+        if (applicationSlot == null || actorSlot == null || channelSlot == null) {
+          // Attempt 0 reads slots concurrently with expiry cleanup; re-read once after cleanup finishes.
+          if (attempt === 0) continue;
           return (await previous()) ?? { ok: false, code: 'capacity' };
+        }
         try {
           await model.create({
             tenantId: partition,
