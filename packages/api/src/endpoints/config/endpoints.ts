@@ -160,7 +160,11 @@ export function createEndpointsConfigService(deps: EndpointsConfigDeps): {
         : undefined;
       mergedConfig[EModelEndpoint.agents] = {
         ...mergedConfig[EModelEndpoint.agents],
-        channels: { enabled: channels?.enabled === true },
+        channels: {
+          enabled: channels?.enabled === true,
+          ...(channels?.enabled === true &&
+            channels.discord?.enabled === true && { discord: { enabled: true } }),
+        },
         allowedProviders,
         disableBuilder,
         capabilities,
